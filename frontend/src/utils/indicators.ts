@@ -1,8 +1,10 @@
 import type { DrawnElement, Indicators } from '../types/creastreet.ts'
 import { geometryKind } from '../config/elementKinds.ts'
 import { lengthMeters, surfaceM2 } from './measure.ts'
+import { layoutProfile, resolveProfile } from './roadProfile.ts'
 import {
   FRESHNESS_COEFF, FRESHNESS_FULL_SCALE_M2, PEDESTRIAN_ZONE_EQUIV_WIDTH_M,
+  PROFILE_COST_PER_M2, PROFILE_FRESHNESS_COEFF,
   SOFT_MOBILITY_TYPES, UNIT_COST,
 } from '../config/constants.ts'
 
@@ -30,6 +32,29 @@ export function computeIndicators(elements: readonly DrawnElement[]): Indicators
 
     const cost = UNIT_COST[el.type]
     if (cost) budgetEuros += cost.per === 'unit' ? cost.euros : cost.euros * surface
+
+    /* Bandes du profil de route (terre-plein, stationnement, piste, trottoir) */
+    const bands = layoutProfile(el)
+    if (bands.length > 0) {
+      const routeLength = lengthMeters(el.coords)
+      const profile = resolveProfile(el)
+      const routeFreshness = FRESHNESS_COEFF.route ?? 0
+      const routeCostPerM2 = UNIT_COST.route?.euros ?? 0
+
+      for (const band of bands) {
+        const area = routeLength * Math.abs(band.outer - band.inner)
+        if (band.kind === 'median') {
+          // Le terre-plein REMPLACE de l'enrobé déjà compté dans la surface de la route.
+          const coeff = profile.medianGreen ? PROFILE_FRESHNESS_COEFF.medianGreen : PROFILE_FRESHNESS_COEFF.medianMineral
+          freshnessRawM2 += area * (coeff - routeFreshness)
+          budgetEuros += area * (PROFILE_COST_PER_M2.median - routeCostPerM2)
+        } else {
+          freshnessRawM2 += area * PROFILE_FRESHNESS_COEFF[band.kind]
+          budgetEuros += area * PROFILE_COST_PER_M2[band.kind]
+          if (band.kind === 'cycle' || band.kind === 'sidewalk') softMobilityMeters += routeLength
+        }
+      }
+    }
   }
 
   return {

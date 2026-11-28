@@ -94,6 +94,11 @@
           Cet élément n'a pas de paramètre à régler.
         </p>
 
+        <p class="props-empty" v-if="routeTotalWidth !== null">
+          Largeur totale du profil : <strong>{{ routeTotalWidth }} m</strong>
+          (le terre-plein est dessiné au centre de la route, les autres bandes s'ajoutent à l'extérieur).
+        </p>
+
         <button v-if="uiTool === 'edit' && hasSelection" class="action-btn delete-selected"
                 id="btn-delete-selected" title="Supprimer l'élément sélectionné (touche Suppr)"
                 @click="deleteSelected">🗑️ Supprimer l'élément</button>
@@ -148,7 +153,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, reactive, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, reactive, onBeforeUnmount, watch } from 'vue'
 
 import {
   initGeometry,
@@ -184,6 +189,10 @@ import { measureDrawing, measureElement } from '../utils/measure.ts'
 import { SEARCH_FLY_ZOOM } from '../config/constants.ts'
 import { POINT_TYPES, POLYGON_TYPES } from '../config/elementKinds.ts'
 import type { DrawnElement, ToolMode } from '../types/creastreet.ts'
+import { useRoadProfileLayers } from '../composables/useRoadProfileLayers.ts'
+import { DEFAULT_ROAD_PROFILE } from '../config/roadProfile.ts'
+import type { RoadProfile } from '../config/roadProfile.ts'
+import { profileTotalWidth, resolveProfile } from '../utils/roadProfile.ts'
 
 /* ============================================================
    TYPES LOCAUX
@@ -215,7 +224,7 @@ type SettingValue = string | number | boolean
 interface Field {
   id: string
   /** Propriété de MapElement modifiée en mode édition */
-  prop: keyof MapElement
+  prop: keyof MapElement | keyof RoadProfile
   label: string
   type: 'number' | 'color' | 'checkbox' | 'select'
   def: SettingValue
@@ -370,8 +379,22 @@ const settingsValues = reactive<Record<string, SettingValue>>({
   'set-line-width': 0.15,
   'set-line-color': '#ffffff',
   'set-dash-length': 3,
-  'set-dash-gap': 3.5
+  'set-dash-gap': 3.5,
+  // --- profil de route ---
+  'set-profile-median-width': DEFAULT_ROAD_PROFILE.medianWidth,
+  'set-profile-median-green': DEFAULT_ROAD_PROFILE.medianGreen,
+  'set-profile-cycle-side': DEFAULT_ROAD_PROFILE.cycleSide,
+  'set-profile-cycle-kind': DEFAULT_ROAD_PROFILE.cycleKind,
+  'set-profile-cycle-width': DEFAULT_ROAD_PROFILE.cycleWidth,
+  'set-profile-parking-side': DEFAULT_ROAD_PROFILE.parkingSide,
+  'set-profile-parking-layout': DEFAULT_ROAD_PROFILE.parkingLayout,
+  'set-profile-sidewalk-side': DEFAULT_ROAD_PROFILE.sidewalkSide,
+  'set-profile-sidewalk-width': DEFAULT_ROAD_PROFILE.sidewalkWidth
 })
+
+const SIDE_OPTIONS: [string, string][] = [
+  ['none', 'Aucun'], ['right', 'À droite'], ['left', 'À gauche'], ['both', 'Des deux côtés']
+]
 
 const fields: Field[] = [
   // Commun aux tracés
@@ -430,6 +453,19 @@ const fields: Field[] = [
   { id: 'set-fountain-radius', prop: 'radius', label: 'Rayon fontaine (m)',             type: 'number', def: 1.5, min: 0.5, max: 8,   step: 0.5, tools: ['fontaine'] },
   { id: 'set-vehicle-color',   prop: 'color',  label: 'Couleur du véhicule',            type: 'color',  def: '#4a6fa5', tools: VEHICLE_TOOLS },
 
+  // Profil de la route : bandes ajoutées de part et d'autre de la chaussée (droite/gauche = sens du tracé)
+  { id: 'set-profile-median-width', prop: 'medianWidth', label: 'Terre-plein central (m, 0 = aucun)', type: 'number', def: DEFAULT_ROAD_PROFILE.medianWidth, min: 0, max: 8, step: 0.5, tools: ROUTE_TOOLS },
+  { id: 'set-profile-median-green', prop: 'medianGreen', label: 'Terre-plein végétalisé', type: 'checkbox', def: DEFAULT_ROAD_PROFILE.medianGreen, tools: ROUTE_TOOLS },
+  { id: 'set-profile-parking-side', prop: 'parkingSide', label: 'Stationnement', type: 'select', def: DEFAULT_ROAD_PROFILE.parkingSide, tools: ROUTE_TOOLS, options: SIDE_OPTIONS },
+  { id: 'set-profile-parking-layout', prop: 'parkingLayout', label: 'Type de stationnement', type: 'select', def: DEFAULT_ROAD_PROFILE.parkingLayout, tools: ROUTE_TOOLS,
+    options: [['creneau', 'Créneau (parallèle)'], ['epi', 'Épi (45°)'], ['bataille', 'Bataille (90°)']] },
+  { id: 'set-profile-cycle-side', prop: 'cycleSide', label: 'Piste cyclable', type: 'select', def: DEFAULT_ROAD_PROFILE.cycleSide, tools: ROUTE_TOOLS, options: SIDE_OPTIONS },
+  { id: 'set-profile-cycle-kind', prop: 'cycleKind', label: 'Sens de la piste cyclable', type: 'select', def: DEFAULT_ROAD_PROFILE.cycleKind, tools: ROUTE_TOOLS,
+    options: [['uni', 'Unidirectionnelle (sens de la route)'], ['bi', 'Bidirectionnelle']] },
+  { id: 'set-profile-cycle-width', prop: 'cycleWidth', label: 'Largeur piste cyclable (m)', type: 'number', def: DEFAULT_ROAD_PROFILE.cycleWidth, min: 1, max: 4, step: 0.5, tools: ROUTE_TOOLS },
+  { id: 'set-profile-sidewalk-side', prop: 'sidewalkSide', label: 'Trottoir', type: 'select', def: DEFAULT_ROAD_PROFILE.sidewalkSide, tools: ROUTE_TOOLS, options: SIDE_OPTIONS },
+  { id: 'set-profile-sidewalk-width', prop: 'sidewalkWidth', label: 'Largeur trottoir (m)', type: 'number', def: DEFAULT_ROAD_PROFILE.sidewalkWidth, min: 1, max: 6, step: 0.5, tools: ROUTE_TOOLS },
+
   // Lignes continue / discontinue
   { id: 'set-line-width',  prop: 'width',      label: 'Épaisseur de la ligne (m)', type: 'number', def: 0.15, min: 0.05, max: 1,  step: 0.05, tools: LINE_TOOLS },
   { id: 'set-line-color',  prop: 'color',      label: 'Couleur de la ligne',       type: 'color',  def: '#ffffff', tools: LINE_TOOLS },
@@ -453,6 +489,22 @@ const project = useProject({
   onReplaced: () => { setSelected(null); liveMeasure.hide(); draw() },
 })
 const { indicators, canUndo, canRedo } = project
+
+/* Bandes du profil de route : dessinées sur deux canvas (sous / sur le dessin principal) */
+const profileLayers = useRoadProfileLayers(() => project.elements, () => elementsVisible.value)
+watch(project.revision, () => profileLayers.rebuild())
+watch(elementsVisible, () => profileLayers.redraw())
+
+/** Largeur totale du profil (chaussée + bandes), affichée dans le panneau pour une route. */
+const routeTotalWidth = computed<number | null>(() => {
+  void editRev.value                       // dépendance réactive (sélection / modification)
+  const el = uiTool.value === 'edit' ? selectedElementForEdit : null
+  const isRouteSetting = uiTool.value !== null && ROUTE_TOOLS.includes(uiTool.value)
+  if (el ? el.type !== 'route' : !isRouteSetting) return null
+  const roadWidth = el ? (el.width ?? 6) : num('set-route-width')
+  const profile = el ? resolveProfile(el) : readProfileSettings()
+  return Math.round(profileTotalWidth(roadWidth, profile) * 10) / 10
+})
 
 const DEFAULT_VIEW = { center: { lat: 48.8566, lng: 2.3522 }, zoom: 19 }
 const persistence = usePersistence(project, () =>
@@ -729,12 +781,27 @@ const num = (id: string): number => settingsValues[id] as number
 const str = (id: string): string => settingsValues[id] as string
 const bool = (id: string): boolean => settingsValues[id] as boolean
 
-function readSettingsForType(type: ElementType): Partial<MapElement> {
+function readProfileSettings(): RoadProfile {
+  return {
+    medianWidth: num('set-profile-median-width'),
+    medianGreen: bool('set-profile-median-green'),
+    cycleSide: str('set-profile-cycle-side') as RoadProfile['cycleSide'],
+    cycleKind: str('set-profile-cycle-kind') as RoadProfile['cycleKind'],
+    cycleWidth: num('set-profile-cycle-width'),
+    parkingSide: str('set-profile-parking-side') as RoadProfile['parkingSide'],
+    parkingLayout: str('set-profile-parking-layout') as RoadProfile['parkingLayout'],
+    sidewalkSide: str('set-profile-sidewalk-side') as RoadProfile['sidewalkSide'],
+    sidewalkWidth: num('set-profile-sidewalk-width')
+  }
+}
+
+function readSettingsForType(type: ElementType): Partial<MapElement> & Partial<RoadProfile> {
   switch(type){
     case 'route': return {
       width: num('set-route-width'),
       lanes: num('set-route-lanes'),
       direction: str('set-route-direction') as Direction,
+      ...readProfileSettings(),
       lineCap: str('set-linecap') as CanvasLineCap,
       smooth: bool('set-smooth-curves')
     }
@@ -1168,6 +1235,7 @@ onMounted(()=>{
   leafletMap.on('moveend', persistence.saveNow)
   leafletMap.on('contextmenu', onMapContextMenu)
   leafletMap.on('mouseout', liveMeasure.hide)
+  profileLayers.attach(leafletMap)
 
   leafletMap.on('resize', resizeOverlay)
   leafletMap.on('move', draw)
@@ -1193,6 +1261,7 @@ onBeforeUnmount(()=>{
   document.removeEventListener('keydown', onKeyDown)
   if (blinkAnimationId) cancelAnimationFrame(blinkAnimationId)
   if (blinkTimeoutId) clearTimeout(blinkTimeoutId)
+  profileLayers.detach()
   if(map){ map.remove(); map = null }
   overlay = null
   ctx = null

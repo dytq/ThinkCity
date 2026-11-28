@@ -52,6 +52,22 @@ export const SOFT_MOBILITY_TYPES: readonly ElementType[] = [
 /** Une zone piétonne (m²) est ramenée en mètres linéaires en la divisant par cette largeur. */
 export const PEDESTRIAN_ZONE_EQUIV_WIDTH_M = 4
 
+/* ── Profil de route : coefficients par m² de bande (valeurs fictives) ── */
+export const PROFILE_FRESHNESS_COEFF = {
+  medianGreen: 1,
+  medianMineral: -0.2,
+  parking: -0.6,
+  cycle: -0.6,
+  sidewalk: -0.2,
+} as const
+
+export const PROFILE_COST_PER_M2 = {
+  median: 60,
+  parking: 70,
+  cycle: 120,
+  sidewalk: 90,
+} as const
+
 export interface UnitCost {
   per: 'm2' | 'unit'
   euros: number
