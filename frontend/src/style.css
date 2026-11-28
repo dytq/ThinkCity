@@ -365,3 +365,86 @@
     }
   }
 }
+
+@layer components {
+  .cs-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
+    border: 1px solid var(--color-outline-variant); border-radius: 8px;
+    background: var(--color-surface-container-lowest); color: var(--color-on-surface);
+    font: 12px 'Segoe UI', Roboto, Arial, sans-serif;
+    cursor: pointer; text-decoration: none; white-space: nowrap;
+  }
+  .cs-btn:hover:not(:disabled) { border-color: var(--color-primary-container); background: var(--color-surface-container-high); }
+  .cs-btn:disabled { opacity: 0.45; cursor: default; }
+  .cs-btn:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+  .cs-btn.primary { background: var(--color-primary); border-color: var(--color-primary); color: var(--color-on-primary); }
+  .cs-btn.danger { background: var(--color-error); border-color: var(--color-error); color: var(--color-on-error); }
+ 
+  /* Barre du haut : sous le bouton « Accueil » (haut centre), recherche puis actions */
+  .topbar {
+    position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 1100;
+    display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: calc(100% - 20px);
+  }
+  .topbar-actions {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; padding: 4px;
+    background: var(--color-surface-container-low); border: 1px solid var(--color-outline-variant);
+    border-radius: 12px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  }
+  .topbar-sep { width: 1px; align-self: stretch; margin: 2px 2px; background: var(--color-outline-variant); }
+ 
+  .search { position: relative; width: 320px; max-width: 100%; }
+  .search-input {
+    width: 100%; padding: 8px 12px; font-size: 13px; color: var(--color-on-surface);
+    background: var(--color-surface-container-lowest); border: 1px solid var(--color-outline-variant);
+    border-radius: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.15);
+  }
+  .search-input:focus { outline: none; border-color: var(--color-primary); }
+  .search-hint { margin: 4px 8px 0; font-size: 11px; color: var(--color-on-surface-variant); }
+  .search-list {
+    position: absolute; top: 100%; left: 0; right: 0; margin: 4px 0 0; padding: 4px; list-style: none; z-index: 1;
+    background: var(--color-surface-container-low); border: 1px solid var(--color-outline-variant);
+    border-radius: 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  }
+  .search-list li { padding: 7px 8px; border-radius: 6px; font-size: 12px; color: var(--color-on-surface); cursor: pointer; }
+  .search-list li.active, .search-list li:hover { background: var(--color-primary-fixed); }
+ 
+  .measure-tooltip {
+    position: absolute; top: 0; left: 0; z-index: 1150; pointer-events: none;
+    padding: 3px 8px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    background: var(--color-inverse-surface); color: var(--color-inverse-on-surface);
+  }
+ 
+  /* Jauges : sous les boutons de zoom Leaflet, à gauche */
+  .indicators {
+    position: absolute; left: 10px; top: 96px; z-index: 1000; width: 220px; padding: 12px;
+    background: var(--color-surface-container-low); border: 1px solid var(--color-outline-variant);
+    border-radius: 12px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+    font-size: 12px; color: var(--color-on-surface);
+  }
+  .gauge { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; margin-bottom: 10px; }
+  .gauge-track { grid-column: 1 / -1; height: 8px; overflow: hidden; border-radius: 4px; background: var(--color-surface-container-highest); }
+  .gauge-fill { height: 100%; background: var(--color-primary); transition: width 0.15s ease; }
+  .figures { margin: 0; display: grid; gap: 6px; }
+  .figures > div { display: flex; justify-content: space-between; }
+  .figures dt { color: var(--color-on-surface-variant); }
+  .figures dd { margin: 0; font-weight: 600; }
+ 
+  .modal-backdrop { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); }
+  .modal {
+    width: min(420px, calc(100% - 32px)); padding: 20px; border-radius: 12px; font-size: 14px; line-height: 1.5;
+    background: var(--color-surface-container-lowest); color: var(--color-on-surface);
+  }
+  .modal h2 { margin: 0 0 8px; font-size: 18px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+ 
+  .mobile-notice {
+    position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: 24px; text-align: center;
+    background: var(--color-inverse-surface); color: var(--color-inverse-on-surface); font-size: 16px; line-height: 1.5;
+  }
+ 
+  .toast {
+    position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); z-index: 3000;
+    padding: 8px 14px; border-radius: 8px; font-size: 12px;
+    background: var(--color-inverse-surface); color: var(--color-inverse-on-surface);
+  }
+}

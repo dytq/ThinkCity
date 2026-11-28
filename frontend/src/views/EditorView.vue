@@ -5,6 +5,19 @@
       <div id="map" ref="mapEl"></div>
     </div>
 
+    <!-- ================= NOUVELLES FONCTIONNALITÉS ================= -->
+    <MobileNotice />
+    <TopBar :can-undo="canUndo" :can-redo="canRedo"
+            @select-place="flyToPlace" @undo="project.undo" @redo="project.redo"
+            @new-project="clearAll" @export="persistence.exportGeoJson" @share="shareLink" />
+    <MeasureTooltip :label="liveMeasure.label.value" :x="liveMeasure.x.value" :y="liveMeasure.y.value" />
+    <IndicatorsPanel :indicators="indicators" />
+    <ConfirmModal :open="confirmReset" title="Nouveau projet"
+                  message="Tous les éléments seront supprimés. Vous pourrez annuler avec Ctrl+Z."
+                  confirm-label="Tout supprimer" @confirm="confirmClearAll" @cancel="confirmReset = false" />
+    <TutorialModal />
+    <div v-if="toast.message.value" class="toast">{{ toast.message.value }}</div>
+
     <!-- ================= LÉGENDE (haut gauche) ================= -->
     <button class="legend-toggle" :class="{ on: showLegend }" @click="showLegend = !showLegend" title="Légende">
       ℹ️ Légende
@@ -92,7 +105,7 @@
 
     <!-- ================= DOCK DU BAS (style Cities: Skylines) ================= -->
     <div class="dock">
-      <!-- <div class="status" id="status-bar" v-html="statusHtml"></div>-->
+      <HelpBanner :mode="currentToolMode" :detail="uiTool ? instructions[uiTool] : ''" />
 
       <!-- Plateau d'outils de la catégorie active -->
       <div class="tray" id="tool-grid" v-show="uiTool !== 'edit'">
@@ -156,14 +169,26 @@ import type { MapElement, ElementType, Direction } from "../render.ts";
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
+import TopBar from '../components/TopBar.vue'
+import HelpBanner from '../components/HelpBanner.vue'
+import MeasureTooltip from '../components/MeasureTooltip.vue'
+import IndicatorsPanel from '../components/IndicatorsPanel.vue'
+import ConfirmModal from '../components/ConfirmModal.vue'
+import TutorialModal from '../components/TutorialModal.vue'
+import MobileNotice from '../components/MobileNotice.vue'
+import { useProject } from '../composables/useProject.ts'
+import { usePersistence } from '../composables/usePersistence.ts'
+import { useLiveMeasure } from '../composables/useLiveMeasure.ts'
+import { useToast } from '../composables/useToast.ts'
+import { measureDrawing, measureElement } from '../utils/measure.ts'
+import { SEARCH_FLY_ZOOM } from '../config/constants.ts'
+import { POINT_TYPES, POLYGON_TYPES } from '../config/elementKinds.ts'
+import type { DrawnElement, ToolMode } from '../types/creastreet.ts'
+
 /* ============================================================
    TYPES LOCAUX
    ============================================================ */
-interface DrawnElement extends MapElement {
-  id: number
-}
-
-type ToolMode = 'line' | 'polygon' | 'point' | 'twopoint' | 'edit' | 'branch'
+/* DrawnElement et ToolMode viennent de types/creastreet.ts */
 
 interface ToolConfig {
   label: string
@@ -419,8 +444,24 @@ const hasEditFields = computed(() => !!selectedTypeId.value && fields.some(f => 
 /* ============================================================
    DONNÉES & ÉTAT (moteur de dessin)
    ============================================================ */
-let elements: DrawnElement[] = []
-let idCounter = 1
+const liveMeasure = useLiveMeasure()
+const toast = useToast()
+const confirmReset = ref(false)
+
+/* Source de vérité des éléments (historique, indicateurs, sauvegarde) */
+const project = useProject({
+  onReplaced: () => { setSelected(null); liveMeasure.hide(); draw() },
+})
+const { indicators, canUndo, canRedo } = project
+
+const DEFAULT_VIEW = { center: { lat: 48.8566, lng: 2.3522 }, zoom: 19 }
+const persistence = usePersistence(project, () =>
+  map ? { center: map.getCenter(), zoom: map.getZoom() } : DEFAULT_VIEW,
+)
+
+const currentToolMode = computed<ToolMode | null>(() =>
+  uiTool.value ? toolConfig[uiTool.value]?.mode ?? null : null,
+)
 let currentTool: string | null = null
 let drawingPoints: LatLngLike[] = []
 let mousePos: LatLngLike | null = null
@@ -580,9 +621,7 @@ const zOrderBase: Record<ElementType, number> = {
   velo: 13.5
 }
 
-/* Types dont la géométrie est un point unique / un polygone (utilisés pour la sélection) */
-const POINT_TYPES = ['arbre', 'feu_tricolore', 'feu_clignotant', 'rond_point', 'entree_metro', 'eclairage_public', 'fontaine']
-const POLYGON_TYPES = ['espace_vert', 'massif', 'hachures', 'eau', 'zone_pietonne', 'chaussee', 'batiment']
+/* POINT_TYPES et POLYGON_TYPES viennent de config/elementKinds.ts */
 /* Tracés sur lesquels on peut démarrer une branche */
 const BRANCHABLE_TYPES = ['route', 'piste_cyclable', 'chemin_pieton', 'voie_bus', 'rails_tramway']
 
@@ -626,11 +665,12 @@ function setSelected(el: DrawnElement | null): void {
 }
 
 function onZInput(e: Event): void {
-  if(selectedElementForEdit){
-    selectedElementForEdit.z = parseInt((e.target as HTMLInputElement).value) || 0
-    selectedZ.value = selectedElementForEdit.z
-    draw()
-  }
+  const el = selectedElementForEdit
+  if(!el) return
+  const z = parseInt((e.target as HTMLInputElement).value) || 0
+  project.mutate(`z:${el.id}`, () => { el.z = z })
+  selectedZ.value = z
+  draw()
 }
 
 /* ============================================================
@@ -662,7 +702,7 @@ function setFieldValue(f: Field, v: SettingValue): void {
   if(uiTool.value === 'edit'){
     const el = selectedElementForEdit
     if(!el) return
-    ;(el as unknown as Record<string, SettingValue>)[f.prop] = v
+    project.mutate(`field:${el.id}:${f.prop}`, () => { (el as unknown as Record<string, SettingValue>)[f.prop] = v })
     editRev.value++
   } else {
     settingsValues[f.id] = v
@@ -779,7 +819,7 @@ function readSettingsForType(type: ElementType): Partial<MapElement> {
 function addElement(type: ElementType, coords: LatLngLike[]): void {
   const settings = readSettingsForType(type)
   const zVal = zOrderBase[type] !== undefined ? zOrderBase[type] : 0
-  elements.push(Object.assign({id: idCounter++, type, coords, z: zVal}, settings))
+  project.add(Object.assign({id: project.nextId(), type, coords, z: zVal}, settings) as DrawnElement)
   elementsVisible.value = true   // un nouvel élément doit être visible
   draw()
 }
@@ -805,6 +845,7 @@ function toggleElementsVisible(): void {
 function selectTool(name: string | null): void {
   currentTool = name
   uiTool.value = name
+  liveMeasure.hide()
   if(name) elementsVisible.value = true   // travailler sur les éléments nécessite de les voir
   drawingPoints = []
   if(name && toolsById[name]) activeCat.value = toolsById[name].cat
@@ -832,8 +873,12 @@ function finalizeDrawing(): void {
   if(!currentTool) return
   const cfg = toolConfig[currentTool]
   if(!cfg || cfg.mode==='point' || cfg.mode==='edit') return
-  // retire le dernier point lors d'un double-clic
-  if (['line', 'polygon', 'branch'].includes(cfg.mode) && drawingPoints.length > cfg.minPoints) {
+  liveMeasure.hide()
+  // retire le doublon créé par un double-clic (2 clics au même endroit) ; Entrée ne retire rien
+  const last = drawingPoints[drawingPoints.length - 1]
+  const before = drawingPoints[drawingPoints.length - 2]
+  if (['line', 'polygon', 'branch'].includes(cfg.mode) && last && before
+      && Math.abs(last.lat - before.lat) < 1e-9 && Math.abs(last.lng - before.lng) < 1e-9) {
     drawingPoints.pop()
   }
   if(drawingPoints.length < cfg.minPoints){
@@ -849,6 +894,7 @@ function finalizeDrawing(): void {
 }
 
 function cancelDrawing(): void {
+  liveMeasure.hide()
   drawingPoints = []
   setSelected(null)
   branchSourceNode = null
@@ -857,13 +903,16 @@ function cancelDrawing(): void {
 }
 
 function clearAll(): void {
-  if(elements.length===0) return
-  if(confirm('Effacer tous les éléments du projet ? Cette action est irréversible.')){
-    elements = []
-    setSelected(null)
-    branchSourceNode = null
-    draw()
-  }
+  if(project.elements.length === 0) return
+  confirmReset.value = true
+}
+
+function confirmClearAll(): void {
+  project.reset()
+  confirmReset.value = false
+  setSelected(null)
+  branchSourceNode = null
+  draw()
 }
 
 /* Trouve l'élément le plus proche d'un point écran (factorisé : edit + delete) */
@@ -872,7 +921,7 @@ function findNearestElement(containerPoint: L.Point): DrawnElement | null {
   let best: DrawnElement | null = null
   let bestDist = 20
 
-  for (const e of elements) {
+  for (const e of project.elements) {
     const pts = e.coords.map(cp)
     let d: number
     if (POINT_TYPES.includes(e.type)) {
@@ -897,7 +946,7 @@ function findNearestElement(containerPoint: L.Point): DrawnElement | null {
 function deleteSelected(): void {
   const el = selectedElementForEdit
   if(!el) return
-  elements = elements.filter(e => e !== el)
+  project.remove(el)
   setSelected(null)
   updateStatus()
   draw()
@@ -913,11 +962,11 @@ function duplicateSelected(): void {
 
   const duplicated: DrawnElement = {
     ...selectedElementForEdit,
-    id: idCounter++,
+    id: project.nextId(),
     coords: duplicatedCoords,
     z: (selectedElementForEdit.z !== undefined ? selectedElementForEdit.z : zOrderBase[selectedElementForEdit.type] || 0) + 0.1
   }
-  elements.push(duplicated)
+  project.add(duplicated)
   draw()
   setSelected(duplicated)
 }
@@ -936,7 +985,7 @@ function onMapClick(ev: L.LeafletMouseEvent): void {
     const cpPoint = ev.containerPoint
     if(!branchSourceNode){
       let foundNode: LatLngLike | null = null
-      for(const e of elements){
+      for(const e of project.elements){
         if(BRANCHABLE_TYPES.includes(e.type)){
           for(const coord of e.coords){
             if(dist(cp(coord), cpPoint) < 12) foundNode = coord
@@ -980,6 +1029,7 @@ function onMapMouseDown(ev: L.LeafletMouseEvent): void {
   if(currentTool !== 'edit' || !selectedElementForEdit) return
   const idx = selectedElementForEdit.coords.findIndex(c=> dist(cp(c), ev.containerPoint) < 12)
   if(idx !== -1){
+    project.record()               // un glissement = une seule étape d'annulation
     draggedVertexIndex = idx
     map?.dragging.disable()
   }
@@ -989,9 +1039,25 @@ function onMapMouseMove(ev: L.LeafletMouseEvent): void {
   mousePos = {lat: ev.latlng.lat, lng: ev.latlng.lng}
   if(currentTool === 'edit' && selectedElementForEdit && draggedVertexIndex !== null){
     selectedElementForEdit.coords[draggedVertexIndex] = {lat: ev.latlng.lat, lng: ev.latlng.lng}
+    project.touch()                // les jauges suivent le glissement
     draw()
   }
   if(drawingPoints.length>0) draw()
+  updateLiveMeasure(ev)
+}
+
+/* Infobulle de mesure : pendant le tracé, ou au survol d'un élément posé */
+function updateLiveMeasure(ev: L.LeafletMouseEvent): void {
+  const cfg = currentTool ? toolConfig[currentTool] : undefined
+  let label: string | null = null
+  if(cfg && drawingPoints.length > 0){
+    label = measureDrawing(cfg.mode, drawingPoints, mousePos)
+  } else if(draggedVertexIndex === null){
+    const hovered = findNearestElement(ev.containerPoint)
+    label = hovered ? measureElement(hovered) : null
+  }
+  if(label) liveMeasure.show(label, ev.containerPoint)
+  else liveMeasure.hide()
 }
 
 function onMapMouseUp(): void {
@@ -1008,12 +1074,47 @@ function onMapDblClick(): void {
   }
 }
 
+/* Clic droit : annule le tracé en cours, sinon supprime l'élément visé */
+function onMapContextMenu(ev: L.LeafletMouseEvent): void {
+  ev.originalEvent.preventDefault()
+  if(drawingPoints.length > 0){ cancelDrawing(); return }
+  const target = findNearestElement(ev.containerPoint)
+  if(!target) return
+  if(target === selectedElementForEdit) setSelected(null)
+  project.remove(target)
+  liveMeasure.hide()
+  draw()
+}
+
+function flyToPlace(place: { lat: number; lng: number }): void {
+  map?.flyTo([place.lat, place.lng], SEARCH_FLY_ZOOM, { duration: 1 })
+}
+
+async function shareLink(): Promise<void> {
+  const { ok, tooLong } = await persistence.copyShareLink()
+  toast.show(!ok ? 'Copie impossible : autorisez l’accès au presse-papiers.'
+    : tooLong ? 'Lien copié, mais très long : certaines messageries pourraient le tronquer.'
+    : 'Lien copié.')
+}
+
 function onKeyDown(ev: KeyboardEvent): void {
   const tag = (ev.target as HTMLElement | null)?.tagName
   if(tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return
+  const withModifier = ev.ctrlKey || ev.metaKey
+  const key = ev.key.toLowerCase()
+  if(withModifier && key === 'z'){
+    ev.preventDefault()
+    if(ev.shiftKey) project.redo(); else project.undo()
+    return
+  }
+  if(withModifier && key === 'y'){ ev.preventDefault(); project.redo(); return }
   if(ev.key === 'Delete' && currentTool === 'edit') deleteSelected()
   if(ev.key === 'Enter') finalizeDrawing()
-  if(ev.key === 'Escape') cancelDrawing()
+  if(ev.key === 'Escape'){
+    // 1er Échap : annule le tracé en cours ; sinon quitte l'outil
+    if(drawingPoints.length > 0 || branchSourceNode) cancelDrawing()
+    else selectTool(null)
+  }
 }
 
 function onWindowResize(): void { if(map) map.invalidateSize() }
@@ -1049,7 +1150,7 @@ onMounted(()=>{
     ctx: context,
     getState: () => ({
       drawingPoints,
-      elements,
+      elements: project.elements,
       selectedElementForEdit,
       currentTool,
       toolConfig,
@@ -1060,6 +1161,13 @@ onMounted(()=>{
   })
 
   animateBlinkingLights()
+
+  const savedView = persistence.restoreInitial()
+  if(savedView) leafletMap.setView(savedView.center, savedView.zoom)
+  persistence.startAutosave()
+  leafletMap.on('moveend', persistence.saveNow)
+  leafletMap.on('contextmenu', onMapContextMenu)
+  leafletMap.on('mouseout', liveMeasure.hide)
 
   leafletMap.on('resize', resizeOverlay)
   leafletMap.on('move', draw)
