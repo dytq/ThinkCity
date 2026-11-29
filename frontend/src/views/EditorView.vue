@@ -144,6 +144,14 @@
           <span class="lbl">{{ elementsVisible ? 'Masquer' : 'Afficher' }}</span>
         </button>
 
+        <!-- Afficher / masquer les noms des villes -->
+        <button class="cat-btn" :class="{ active: showCityNames }"
+                :title="showCityNames ? 'Masquer les noms des villes' : 'Afficher les noms des villes'"
+                @click="toggleCityNames">
+          <span class="ico">🏙️</span>
+          <span class="lbl">Villes</span>
+        </button>
+
         <span class="sep"></span>
         
         <button class="action-btn clear-all" id="btn-clear-all" @click="clearAll" title="Effacer tout le projet">💥 Tout Supprimer</button>
@@ -193,6 +201,8 @@ import { useRoadProfileLayers } from '../composables/useRoadProfileLayers.ts'
 import { DEFAULT_ROAD_PROFILE } from '../config/roadProfile.ts'
 import type { RoadProfile } from '../config/roadProfile.ts'
 import { profileTotalWidth, resolveProfile } from '../utils/roadProfile.ts'
+import { useCityLabels } from '../composables/useCityLabels.ts'
+import { safeStorage } from '../utils/safeStorage.ts'
 
 /* ============================================================
    TYPES LOCAUX
@@ -494,6 +504,16 @@ const { indicators, canUndo, canRedo } = project
 const profileLayers = useRoadProfileLayers(() => project.elements, () => elementsVisible.value)
 watch(project.revision, () => profileLayers.rebuild())
 watch(elementsVisible, () => profileLayers.redraw())
+
+/* Noms des villes (OpenStreetMap), activables depuis le dock ; le choix est mémorisé */
+const CITY_NAMES_KEY = 'creastreet:city-names'
+const showCityNames = ref(safeStorage.get(CITY_NAMES_KEY) === '1')
+const cityLabels = useCityLabels(() => toast.show('Noms des villes indisponibles pour le moment.'))
+function toggleCityNames(): void { showCityNames.value = !showCityNames.value }
+watch(showCityNames, (on) => {
+  cityLabels.setEnabled(on)
+  safeStorage.set(CITY_NAMES_KEY, on ? '1' : '0')
+})
 
 /** Largeur totale du profil (chaussée + bandes), affichée dans le panneau pour une route. */
 const routeTotalWidth = computed<number | null>(() => {
@@ -1236,6 +1256,8 @@ onMounted(()=>{
   leafletMap.on('contextmenu', onMapContextMenu)
   leafletMap.on('mouseout', liveMeasure.hide)
   profileLayers.attach(leafletMap)
+  cityLabels.attach(leafletMap)
+  cityLabels.setEnabled(showCityNames.value)
 
   leafletMap.on('resize', resizeOverlay)
   leafletMap.on('move', draw)
@@ -1261,6 +1283,7 @@ onBeforeUnmount(()=>{
   document.removeEventListener('keydown', onKeyDown)
   if (blinkAnimationId) cancelAnimationFrame(blinkAnimationId)
   if (blinkTimeoutId) clearTimeout(blinkTimeoutId)
+  cityLabels.detach()
   profileLayers.detach()
   if(map){ map.remove(); map = null }
   overlay = null

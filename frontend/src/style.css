@@ -448,3 +448,21 @@
     background: var(--color-inverse-surface); color: var(--color-inverse-on-surface);
   }
 }
+
+/* ==========================================================================
+   Noms des villes (marqueurs Leaflet). À coller à la FIN de src/style.css,
+   en dehors de tout @layer (les marqueurs vivent hors de .up-root).
+   ========================================================================== */
+.city-label span {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  color: #fff;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+  font-weight: 600;
+  text-shadow: 0 0 3px #000, 0 0 3px #000, 0 1px 3px #000;
+}
+.city-label-xl span { font-size: 18px; font-weight: 700; }
+.city-label-l span { font-size: 15px; }
+.city-label-m span { font-size: 13px; }
+.city-label-s span { font-size: 11px; font-weight: 500; }
