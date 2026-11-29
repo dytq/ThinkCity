@@ -201,6 +201,9 @@ import { useRoadProfileLayers } from '../composables/useRoadProfileLayers.ts'
 import { DEFAULT_ROAD_PROFILE } from '../config/roadProfile.ts'
 import type { RoadProfile } from '../config/roadProfile.ts'
 import { profileTotalWidth, resolveProfile } from '../utils/roadProfile.ts'
+import { DEFAULT_JUNCTION } from '../config/junction.ts'
+import type { JunctionProfile } from '../config/junction.ts'
+import { isJunction, JUNCTION_TYPE, junctionExtentMeters, metersPerPixelAt } from '../utils/junction.ts'
 import { useCityLabels } from '../composables/useCityLabels.ts'
 import { safeStorage } from '../utils/safeStorage.ts'
 
@@ -234,7 +237,7 @@ type SettingValue = string | number | boolean
 interface Field {
   id: string
   /** Propriété de MapElement modifiée en mode édition */
-  prop: keyof MapElement | keyof RoadProfile
+  prop: keyof MapElement | keyof RoadProfile | keyof JunctionProfile
   label: string
   type: 'number' | 'color' | 'checkbox' | 'select'
   def: SettingValue
@@ -280,6 +283,7 @@ const categories: Category[] = [
     { id: 'piste_cyclable', icon: '🚴', label: 'Piste cycl.' },
     { id: 'chemin_pieton',  icon: '🧱', label: 'Chemin piéton' },
     { id: 'rails_tramway', icon: '🚊', label: 'Rails Tramway'},
+    { id: 'carrefour', icon: '✚', label: 'Carrefour' },
     { id: 'branch', icon: '🔀', label: 'Ajouter une branche', cls: 'branch-btn' }
   ]},
   { id: 'zones', icon: '⬚', label: 'Zone', tools: [
@@ -399,8 +403,24 @@ const settingsValues = reactive<Record<string, SettingValue>>({
   'set-profile-parking-side': DEFAULT_ROAD_PROFILE.parkingSide,
   'set-profile-parking-layout': DEFAULT_ROAD_PROFILE.parkingLayout,
   'set-profile-sidewalk-side': DEFAULT_ROAD_PROFILE.sidewalkSide,
-  'set-profile-sidewalk-width': DEFAULT_ROAD_PROFILE.sidewalkWidth
+  'set-profile-sidewalk-width': DEFAULT_ROAD_PROFILE.sidewalkWidth,
+  // --- carrefour ---
+  'set-junction-north': DEFAULT_JUNCTION.junctionNorth,
+  'set-junction-east': DEFAULT_JUNCTION.junctionEast,
+  'set-junction-south': DEFAULT_JUNCTION.junctionSouth,
+  'set-junction-west': DEFAULT_JUNCTION.junctionWest,
+  'set-junction-width': DEFAULT_JUNCTION.width,
+  'set-junction-arm-length': DEFAULT_JUNCTION.junctionArmLength,
+  'set-junction-radius': DEFAULT_JUNCTION.junctionCornerRadius,
+  'set-junction-rotation': DEFAULT_JUNCTION.junctionRotation,
+  'set-junction-crosswalks': DEFAULT_JUNCTION.junctionCrosswalks,
+  'set-junction-crosswalk-width': DEFAULT_JUNCTION.junctionCrosswalkWidth,
+  'set-junction-cycle': DEFAULT_JUNCTION.junctionCycle,
+  'set-junction-cycle-kind': DEFAULT_JUNCTION.cycleKind,
+  'set-junction-cycle-width': DEFAULT_JUNCTION.cycleWidth
 })
+
+const JUNCTION_TOOLS = ['carrefour']
 
 const SIDE_OPTIONS: [string, string][] = [
   ['none', 'Aucun'], ['right', 'À droite'], ['left', 'À gauche'], ['both', 'Des deux côtés']
@@ -476,6 +496,22 @@ const fields: Field[] = [
   { id: 'set-profile-sidewalk-side', prop: 'sidewalkSide', label: 'Trottoir', type: 'select', def: DEFAULT_ROAD_PROFILE.sidewalkSide, tools: ROUTE_TOOLS, options: SIDE_OPTIONS },
   { id: 'set-profile-sidewalk-width', prop: 'sidewalkWidth', label: 'Largeur trottoir (m)', type: 'number', def: DEFAULT_ROAD_PROFILE.sidewalkWidth, min: 1, max: 6, step: 0.5, tools: ROUTE_TOOLS },
 
+  // Carrefour : une case à cocher par branche, puis passages piétons et aménagements cyclables
+  { id: 'set-junction-north', prop: 'junctionNorth', label: 'Branche du haut', type: 'checkbox', def: DEFAULT_JUNCTION.junctionNorth, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-east', prop: 'junctionEast', label: 'Branche de droite', type: 'checkbox', def: DEFAULT_JUNCTION.junctionEast, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-south', prop: 'junctionSouth', label: 'Branche du bas', type: 'checkbox', def: DEFAULT_JUNCTION.junctionSouth, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-west', prop: 'junctionWest', label: 'Branche de gauche', type: 'checkbox', def: DEFAULT_JUNCTION.junctionWest, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-width', prop: 'width', label: 'Largeur des branches (m)', type: 'number', def: DEFAULT_JUNCTION.width, min: 3, max: 20, step: 0.5, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-arm-length', prop: 'junctionArmLength', label: 'Longueur des branches (m)', type: 'number', def: DEFAULT_JUNCTION.junctionArmLength, min: 12, max: 40, step: 1, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-radius', prop: 'junctionCornerRadius', label: 'Rayon des bordures arrondies (m)', type: 'number', def: DEFAULT_JUNCTION.junctionCornerRadius, min: 0, max: 10, step: 0.5, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-rotation', prop: 'junctionRotation', label: 'Rotation (°, sens horaire)', type: 'number', def: DEFAULT_JUNCTION.junctionRotation, min: 0, max: 359, step: 5, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-crosswalks', prop: 'junctionCrosswalks', label: 'Passages piétons', type: 'checkbox', def: DEFAULT_JUNCTION.junctionCrosswalks, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-crosswalk-width', prop: 'junctionCrosswalkWidth', label: 'Largeur des passages piétons (m)', type: 'number', def: DEFAULT_JUNCTION.junctionCrosswalkWidth, min: 2, max: 6, step: 0.5, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-cycle', prop: 'junctionCycle', label: 'Aménagements cyclables', type: 'checkbox', def: DEFAULT_JUNCTION.junctionCycle, tools: JUNCTION_TOOLS },
+  { id: 'set-junction-cycle-kind', prop: 'cycleKind', label: 'Sens des pistes cyclables', type: 'select', def: DEFAULT_JUNCTION.cycleKind, tools: JUNCTION_TOOLS,
+    options: [['uni', 'Unidirectionnelles (sens de circulation)'], ['bi', 'Bidirectionnelles']] },
+  { id: 'set-junction-cycle-width', prop: 'cycleWidth', label: 'Largeur des pistes cyclables (m)', type: 'number', def: DEFAULT_JUNCTION.cycleWidth, min: 1, max: 4, step: 0.5, tools: JUNCTION_TOOLS },
+
   // Lignes continue / discontinue
   { id: 'set-line-width',  prop: 'width',      label: 'Épaisseur de la ligne (m)', type: 'number', def: 0.15, min: 0.05, max: 1,  step: 0.05, tools: LINE_TOOLS },
   { id: 'set-line-color',  prop: 'color',      label: 'Couleur de la ligne',       type: 'color',  def: '#ffffff', tools: LINE_TOOLS },
@@ -501,7 +537,7 @@ const project = useProject({
 const { indicators, canUndo, canRedo } = project
 
 /* Bandes du profil de route : dessinées sur deux canvas (sous / sur le dessin principal) */
-const profileLayers = useRoadProfileLayers(() => project.elements, () => elementsVisible.value)
+const profileLayers = useRoadProfileLayers(() => project.elements, () => elementsVisible.value, () => selectedElementForEdit)
 watch(project.revision, () => profileLayers.rebuild())
 watch(elementsVisible, () => profileLayers.redraw())
 
@@ -597,12 +633,16 @@ const toolConfig: Record<string, ToolConfig> = {
   parking_velo:    {label:'Parking vélo',     mode:'twopoint',minPoints:2},
   fontaine:        {label:'Fontaine',         mode:'point',   minPoints:1},
 
+  // Carrefour (dessiné par les calques superposés, pas par render.ts)
+  carrefour:       {label:'Carrefour',        mode:'point',   minPoints:1},
+
   // Outils
   edit:            {label:'Éditer',           mode:'edit',    minPoints:0},
   branch:          {label:'Branche',          mode:'branch',  minPoints:1}
 }
 
 const instructions: Record<string, string> = {
+  carrefour:      'Cliquez sur la carte pour poser le carrefour, puis réglez ses branches et ses aménagements en mode Éditer (cliquez près de son centre).',
   route:          'Cliquez pour placer les points de la route. Validez avec Entrée (ou double-clic).',
   piste_cyclable: 'Cliquez pour tracer la piste cyclable. Validez avec Entrée.',
   chemin_pieton:  'Cliquez pour tracer le chemin piéton (dallage). Validez avec Entrée.',
@@ -734,6 +774,7 @@ function setSelected(el: DrawnElement | null): void {
     selectedType.value = ''
   }
   editRev.value++
+  profileLayers.redraw()           // poignée du carrefour sélectionné
 }
 
 function onZInput(e: Event): void {
@@ -815,7 +856,26 @@ function readProfileSettings(): RoadProfile {
   }
 }
 
-function readSettingsForType(type: ElementType): Partial<MapElement> & Partial<RoadProfile> {
+function readJunctionSettings(): Partial<MapElement> & Partial<RoadProfile> & Partial<JunctionProfile> {
+  return {
+    junctionNorth: bool('set-junction-north'),
+    junctionEast: bool('set-junction-east'),
+    junctionSouth: bool('set-junction-south'),
+    junctionWest: bool('set-junction-west'),
+    width: num('set-junction-width'),
+    junctionArmLength: num('set-junction-arm-length'),
+    junctionCornerRadius: num('set-junction-radius'),
+    junctionRotation: num('set-junction-rotation'),
+    junctionCrosswalks: bool('set-junction-crosswalks'),
+    junctionCrosswalkWidth: num('set-junction-crosswalk-width'),
+    junctionCycle: bool('set-junction-cycle'),
+    cycleKind: str('set-junction-cycle-kind') as RoadProfile['cycleKind'],
+    cycleWidth: num('set-junction-cycle-width')
+  }
+}
+
+function readSettingsForType(type: ElementType): Partial<MapElement> & Partial<RoadProfile> & Partial<JunctionProfile> {
+  if(type === JUNCTION_TYPE) return readJunctionSettings()
   switch(type){
     case 'route': return {
       width: num('set-route-width'),
@@ -1015,6 +1075,8 @@ function findNearestElement(containerPoint: L.Point): DrawnElement | null {
       const first = pts[0]
       if (!first) continue
       d = dist(first, containerPoint)
+      // Un carrefour se sélectionne en cliquant n'importe où sur son emprise
+      if (isJunction(e) && map) d = Math.max(0, d - junctionExtentMeters(e) / metersPerPixelAt(e.coords[0]!.lat, map.getZoom()))
     } else if (POLYGON_TYPES.includes(e.type)) {
       d = pointInPolygon(containerPoint, pts)
         ? 0
@@ -1237,8 +1299,9 @@ onMounted(()=>{
     ctx: context,
     getState: () => ({
       drawingPoints,
-      elements: project.elements,
-      selectedElementForEdit,
+      // Les carrefours ne sont pas connus de render.ts : ils sont dessinés par profileLayers
+      elements: project.elements.filter(e => !isJunction(e)),
+      selectedElementForEdit: isJunction(selectedElementForEdit) ? null : selectedElementForEdit,
       currentTool,
       toolConfig,
       mousePos,

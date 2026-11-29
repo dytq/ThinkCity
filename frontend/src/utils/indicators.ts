@@ -2,6 +2,7 @@ import type { DrawnElement, Indicators } from '../types/creastreet.ts'
 import { geometryKind } from '../config/elementKinds.ts'
 import { lengthMeters, surfaceM2 } from './measure.ts'
 import { layoutProfile, resolveProfile } from './roadProfile.ts'
+import { isJunction, junctionImpact } from './junction.ts'
 import {
   FRESHNESS_COEFF, FRESHNESS_FULL_SCALE_M2, PEDESTRIAN_ZONE_EQUIV_WIDTH_M,
   PROFILE_COST_PER_M2, PROFILE_FRESHNESS_COEFF,
@@ -32,6 +33,14 @@ export function computeIndicators(elements: readonly DrawnElement[]): Indicators
 
     const cost = UNIT_COST[el.type]
     if (cost) budgetEuros += cost.per === 'unit' ? cost.euros : cost.euros * surface
+
+    /* Carrefour : chaussée comptée comme une route, pistes cyclables comme celles des routes */
+    if (isJunction(el)) {
+      const impact = junctionImpact(el)
+      freshnessRawM2 += impact.asphaltM2 * (FRESHNESS_COEFF.route ?? 0) + impact.cycleM2 * PROFILE_FRESHNESS_COEFF.cycle
+      budgetEuros += impact.asphaltM2 * (UNIT_COST.route?.euros ?? 0) + impact.cycleM2 * PROFILE_COST_PER_M2.cycle
+      softMobilityMeters += impact.cycleLengthM
+    }
 
     /* Bandes du profil de route (terre-plein, stationnement, piste, trottoir) */
     const bands = layoutProfile(el)

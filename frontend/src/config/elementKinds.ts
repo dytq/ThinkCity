@@ -3,7 +3,7 @@ import type { GeometryKind } from '../types/creastreet.ts'
 /** Types dont la géométrie est un point unique. */
 export const POINT_TYPES: readonly string[] = [
   'arbre', 'feu_tricolore', 'feu_clignotant', 'rond_point',
-  'entree_metro', 'eclairage_public', 'fontaine',
+  'entree_metro', 'eclairage_public', 'fontaine', 'carrefour',
 ]
 /** Types dont la géométrie est un polygone. */
 export const POLYGON_TYPES: readonly string[] = [

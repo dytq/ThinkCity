@@ -1,6 +1,7 @@
 import type { Map as LeafletMap } from 'leaflet'
 import type { DrawnElement } from '../types/creastreet.ts'
-import { buildRoadProfileShapes } from '../utils/roadProfile.ts'
+import { buildOverlayShapes } from '../utils/overlayShapes.ts'
+import { isJunction } from '../utils/junction.ts'
 import type { ProfileShape, ProfileShapes } from '../utils/roadProfile.ts'
 
 /* Le dessin principal (render.ts) est un canvas à z-index 450.
@@ -45,6 +46,7 @@ function resetLayer({ canvas, ctx }: CanvasLayer, width: number, height: number)
 export function useRoadProfileLayers(
   getElements: () => readonly DrawnElement[],
   isVisible: () => boolean,
+  getSelected: () => DrawnElement | null = () => null,
 ) {
   let map: LeafletMap | null = null
   let under: CanvasLayer | null = null
@@ -77,6 +79,20 @@ export function useRoadProfileLayers(
     }
   }
 
+  /** Poignée jaune au centre d'un carrefour sélectionné (déplaçable en mode Éditer). */
+  function paintHandle({ ctx }: CanvasLayer, el: DrawnElement): void {
+    const center = el.coords[0]
+    if (!map || !center) return
+    const p = map.latLngToContainerPoint([center.lat, center.lng])
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, 7, 0, Math.PI * 2)
+    ctx.fillStyle = '#ffcc00'
+    ctx.fill()
+    ctx.lineWidth = 2
+    ctx.strokeStyle = '#1b1c1a'
+    ctx.stroke()
+  }
+
   function draw(): void {
     if (!map || !under || !over) return
     const size = map.getSize()
@@ -87,6 +103,8 @@ export function useRoadProfileLayers(
       paint(under, s.under)
       paint(over, s.over)
     }
+    const selected = getSelected()
+    if (selected && isJunction(selected)) paintHandle(over, selected)
   }
 
   /** Recalcule les formes (au plus une fois par image affichée). */
@@ -94,7 +112,7 @@ export function useRoadProfileLayers(
     if (rebuildFrame) return
     rebuildFrame = requestAnimationFrame(() => {
       rebuildFrame = 0
-      shapes = getElements().map(buildRoadProfileShapes)
+      shapes = getElements().map(buildOverlayShapes)
       draw()
     })
   }

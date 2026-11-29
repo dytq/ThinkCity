@@ -1,9 +1,10 @@
 import type { FeatureCollection, Geometry } from 'geojson'
 import type { MapElement } from '../render.ts'
 import type { RoadProfile } from '../config/roadProfile.ts'
+import type { JunctionProfile } from '../config/junction.ts'
 
 /** Élément dessiné sur la carte : un MapElement + un identifiant unique. */
-export interface DrawnElement extends MapElement, Partial<RoadProfile> {
+export interface DrawnElement extends MapElement, Partial<RoadProfile>, Partial<JunctionProfile> {
   id: number
 }
 

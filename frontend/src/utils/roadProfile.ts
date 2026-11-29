@@ -71,11 +71,11 @@ export function profileTotalWidth(roadWidth: number, profile: RoadProfile): numb
 /* ============================================================
    2. GÉOMÉTRIE LOCALE (en mètres)
    ============================================================ */
-interface Vec { x: number; y: number }
+export interface Vec { x: number; y: number }
 
-const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y })
+export const add = (a: Vec, b: Vec): Vec => ({ x: a.x + b.x, y: a.y + b.y })
 const sub = (a: Vec, b: Vec): Vec => ({ x: a.x - b.x, y: a.y - b.y })
-const mul = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k })
+export const mul = (a: Vec, k: number): Vec => ({ x: a.x * k, y: a.y * k })
 const unit = (a: Vec): Vec => { const n = Math.hypot(a.x, a.y) || 1; return { x: a.x / n, y: a.y / n } }
 /** Normale à gauche d'une direction (x = est, y = nord). */
 const leftNormal = (dir: Vec): Vec => ({ x: -dir.y, y: dir.x })
@@ -84,7 +84,7 @@ const METERS_PER_DEG_LAT = 110574
 const METERS_PER_DEG_LNG_AT_EQUATOR = 111320
 
 /** Projection plane locale : suffisante (erreur négligeable) à l'échelle d'une rue. */
-function localFrame(origin: LatLng) {
+export function localFrame(origin: LatLng) {
   const metersPerDegLng = METERS_PER_DEG_LNG_AT_EQUATOR * Math.cos((origin.lat * Math.PI) / 180)
   return {
     toLocal: (c: LatLng): Vec => ({ x: (c.lng - origin.lng) * metersPerDegLng, y: (c.lat - origin.lat) * METERS_PER_DEG_LAT }),
@@ -92,12 +92,12 @@ function localFrame(origin: LatLng) {
   }
 }
 
-function dedupe(points: Vec[]): Vec[] {
+export function dedupe(points: Vec[]): Vec[] {
   return points.filter((p, i) => i === 0 || Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y) > 0.01)
 }
 
 /** Polyligne parallèle à `distance` mètres (gauche > 0) ; angles raccordés en « onglet », plafonné pour éviter les pointes. */
-function offsetPolyline(points: Vec[], distance: number): Vec[] {
+export function offsetPolyline(points: Vec[], distance: number): Vec[] {
   const normals = points.slice(0, -1).map((p, i) => leftNormal(unit(sub(points[i + 1]!, p))))
   return points.map((p, i) => {
     const before = normals[i - 1] ?? normals[i]!
@@ -110,7 +110,7 @@ function offsetPolyline(points: Vec[], distance: number): Vec[] {
 }
 
 /** Parcourt une polyligne tous les `spacing` mètres, en commençant à `start`. */
-function walk(points: Vec[], spacing: number, start: number, visit: (point: Vec, dir: Vec) => void): void {
+export function walk(points: Vec[], spacing: number, start: number, visit: (point: Vec, dir: Vec) => void): void {
   let next = start
   for (let i = 0; i < points.length - 1; i++) {
     const a = points[i]!
